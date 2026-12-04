@@ -1,0 +1,274 @@
+import json
+
+from openai import APIError
+from openai.types.chat import ChatCompletionMessageParam
+
+from small_bank_assistant.llm import send_LLM_Request
+from small_bank_assistant.prompts.system_prompt_intent_recognition import (
+    SYSTEM_PROMPT_INTENT_RECOGNITION,
+)
+from small_bank_assistant.state import CardState
+from small_bank_assistant.tools import (
+    CARD_STATUS_INTENT_TOOL,
+    check_card_status,
+    validate_and_check_pesel,
+)
+
+
+INTENT_CLARIFICATION = (
+    "I can currently only provide information about card statuses. "
+    "Please tell me if you would like to check your card status."
+)
+
+MAX_INVALID_INTENTS = 2
+MAX_VERIFICATION_FAILURES = 2
+
+
+# Node function for identifying card-status intent and validating the proposed tool call
+def analyze_intent_node(state: CardState) -> CardState:
+    update: CardState = {
+        "intent": "retry",
+        "card_id": "",
+        "status": "",
+        "tool_call_id": "",
+        "messages": [],
+    }
+
+    if not state["question"].strip():
+        return {**update, "response": "Please enter your question."}
+
+    messages: list[ChatCompletionMessageParam] = [
+        {
+            "role": "system",
+            "content": SYSTEM_PROMPT_INTENT_RECOGNITION,
+        },
+        *state.get("history", []),
+        {"role": "user", "content": state["question"]},
+    ]
+
+    try:
+        message = send_LLM_Request(messages, [CARD_STATUS_INTENT_TOOL])
+    except (APIError, ValueError):
+        return {**update, "response": "LLM unavailable. Please try again later."}
+
+    if not message.tool_calls:
+        return {**update, "intent": "unsupported"}
+
+    if len(message.tool_calls) != 1:
+        return {**update, "response": "Please ask about one card at a time."}
+
+    tool_call = message.tool_calls[0]
+
+    if tool_call.function.name != "request_card_status":
+        return {
+            **update,
+            "response": "Unexpected tool. Please repeat your request.",
+        }
+
+    try:
+        arguments = json.loads(tool_call.function.arguments)
+    except json.JSONDecodeError:
+        return {
+            **update,
+            "response": "Invalid tool arguments. Please repeat your request.",
+        }
+
+    if not isinstance(arguments, dict) or arguments:
+        return {
+            **update,
+            "response": "Invalid tool arguments. Please repeat your request.",
+        }
+
+    return {
+        **update,
+        "intent": "check_card_status",
+        "tool_call_id": tool_call.id,
+        "messages": [
+            *messages,
+            {
+                "role": "assistant",
+                "content": message.content,
+                "tool_calls": [
+                    {
+                        "id": tool_call.id,
+                        "type": "function",
+                        "function": {
+                            "name": tool_call.function.name,
+                            "arguments": tool_call.function.arguments,
+                        },
+                    },
+                ],
+            },
+        ],
+    }
+
+
+# Node function for clarifying unsupported requests and enforcing the attempt limit
+def intent_clarifications_node(state: CardState) -> CardState:
+    attempts = state.get("invalid_intent_attempts", 0) + 1
+    response = INTENT_CLARIFICATION
+    phase = "analyze_request"
+
+    if attempts >= MAX_INVALID_INTENTS:
+        response += (
+            " Two unsupported requests were received. "
+            "The conversation is now closed."
+        )
+        phase = "finished"
+
+    return {
+        "invalid_intent_attempts": attempts,
+        "response": response,
+        "phase": phase,
+    }
+
+
+# Node function for requesting a synthetic PESEL before the card lookup
+def request_verification_node(state: CardState) -> CardState:
+    return {
+        "phase": "awaiting_pesel",
+        "response": (
+            "Before checking the card status, verification is required. "
+            "Please enter your PESEL. Use synthetic data only; "
+            "do not enter a real PESEL."
+        ),
+    }
+
+
+# Node function for resolving the customer's assigned card and limiting verification retries
+def verify_pesel_node(state: CardState) -> CardState:
+    clients = validate_and_check_pesel(state.get("pesel", ""))
+
+    if clients:
+        card_id = clients[0].get("cardID") if len(clients) == 1 else None
+
+        if not isinstance(card_id, str) or not card_id.strip():
+            return {
+                "verified": False,
+                "card_id": "",
+                "pesel": "",
+                "phase": "finished",
+                "response": (
+                    "Unable to determine the card assigned to this customer. "
+                    "The conversation is now closed."
+                ),
+            }
+
+        return {
+            "verified": True,
+            "card_id": card_id,
+            "pesel": "",
+            "response": "",
+        }
+
+    failures = state.get("verification_failures", 0) + 1
+
+    if failures >= MAX_VERIFICATION_FAILURES:
+        return {
+            "verified": False,
+            "card_id": "",
+            "pesel": "",
+            "verification_failures": failures,
+            "phase": "finished",
+            "response": (
+                "Verification failed after two attempts. "
+                "The conversation is now closed."
+            ),
+        }
+
+    return {
+        "verified": False,
+        "card_id": "",
+        "pesel": "",
+        "verification_failures": failures,
+        "phase": "awaiting_pesel",
+        "response": (
+            "Verification failed. Please enter your PESEL again. "
+            "One attempt remains."
+        ),
+    }
+
+
+# Node function for checking card status
+def check_card_node(state: CardState) -> CardState:
+    result = check_card_status(state["card_id"])
+
+    return {
+        "status": result["status"],
+        "messages": [
+            *state["messages"],
+            {
+                "role": "tool",
+                "tool_call_id": state["tool_call_id"],
+                "content": json.dumps(result),
+            },
+        ],
+    }
+
+
+# Node function for generating the final response with lookup and LLM failure handling
+def generate_response_node(state: CardState) -> CardState:
+    card_id = state["card_id"]
+    status = state["status"]
+
+    if status == "not_found":
+        response = f"No card was found for ID {card_id}."
+
+    elif status == "unavailable":
+        response = "Card status unavailable. Please try again later."
+
+    else:
+        try:
+            message = send_LLM_Request(state["messages"])
+            response = (message.content or "").strip()
+
+            if not response or message.tool_calls:
+                raise ValueError("LLM returned no final text.")
+
+        except (APIError, ValueError):
+            response = (
+                f"Card {card_id} has status: {status}. "
+                "LLM response unavailable."
+            )
+
+    return {"response": response, "phase": "finished"}
+
+
+# Node function for returning a request clarification or retry message
+def ask_for_clarification_node(state: CardState) -> dict[str, str]:
+    return {
+        "response": state.get(
+            "response",
+            "Please repeat your card-status request.",
+        )
+    }
+
+
+# Select the next node based on the analyzed request intent
+def route_request(state: CardState) -> str:
+    if state.get("intent") == "unsupported":
+        return "intent_clarifications"
+
+    if state.get("intent") != "check_card_status":
+        return "ask_for_clarification"
+
+    return "request_verification"
+
+
+# Select the graph entry point based on the current conversation phase
+def route_entry(state: CardState) -> str:
+    if state.get("phase") == "finished":
+        return "end"
+
+    if state.get("phase") == "awaiting_pesel":
+        return "verify_pesel"
+
+    return "analyze_intent"
+
+
+# Continue to the card lookup only after successful customer verification
+def route_verification(state: CardState) -> str:
+    if not state.get("verified", False):
+        return "end"
+
+    return "check_card"

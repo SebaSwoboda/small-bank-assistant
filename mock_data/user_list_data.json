@@ -1,0 +1,44 @@
+[
+    {
+        "name": "Jan",
+        "surname": "Kowalski",
+        "peselNumber": "85031201233",
+        "id": "1",
+        "cardID": "CARD001"
+    },
+    {
+        "name": "Anna",
+        "surname": "Nowak",
+        "peselNumber": "90072504562",
+        "id": "2",
+        "cardID": "CARD002"
+    },
+    {
+        "name": "Piotr",
+        "surname": "Wiśniewski",
+        "peselNumber": "78110412358",
+        "id": "3",
+        "cardID": "CARD003"
+    },
+    {
+        "name": "Katarzyna",
+        "surname": "Wójcik",
+        "peselNumber": "95013023485",
+        "id": "4",
+        "cardID": "CARD004"
+    },
+    {
+        "name": "Tomasz",
+        "surname": "Kowalczyk",
+        "peselNumber": "82091734570",
+        "id": "5",
+        "cardID": "CARD005"
+    },
+    {
+        "name": "Magdalena",
+        "surname": "Kamińska",
+        "peselNumber": "01250805627",
+        "id": "6",
+        "cardID": "CARD006"
+    }
+]
