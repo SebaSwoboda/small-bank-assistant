@@ -1,4 +1,9 @@
+import sys
+from pathlib import Path
+
 from openai import APIConnectionError, APIStatusError
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from small_bank_assistant.llm import send_LLM_Request
 
