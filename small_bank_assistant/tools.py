@@ -46,7 +46,7 @@ def check_card_status(card_id: str) -> dict[str, str]:
 
     try:
         apiResponse = requests.get(
-            "https://69c64c93f272266f3eac4a00.mockapi.io/CardList",
+            "https://6b18510f024dcaf4a4c1438a.mockapi.io/demoApp/api/CardsList",
             params={"cardID": card_id},
             timeout=10,
         )
@@ -89,6 +89,123 @@ def check_card_status(card_id: str) -> dict[str, str]:
     return {
         "card_id": card_id,
         "status": status,
+    }
+
+
+# BLOCK CARD TOOL
+
+## Block Card Tool Definition (send to LLM)
+BLOCK_CARD_TOOL: ChatCompletionToolParam = {
+    "type": "function",
+    "function": {
+        "name": "block_card",
+        "description": (
+            "Set the status of the card with the exact card ID to blocked. "
+            "Return card_id and status: blocked, not_found, or unavailable."
+        ),
+        "parameters": {
+            "type": "object",
+            "properties": {
+                "card_id": {
+                    "type": "string",
+                    "description": "Exact card ID to block.",
+                },
+            },
+            "required": ["card_id"],
+            "additionalProperties": False,
+        },
+    },
+}
+
+## Block Card Tool Implementation (called by the graph)
+def block_card(card_id: str) -> dict[str, str]:
+    """Block the card for the given card ID, or report why it could not be blocked."""
+    cards_api_url = (
+        "https://6b18510f024dcaf4a4c1438a.mockapi.io/demoApp/api/CardsList"
+    )
+    unavailable = {
+        "card_id": card_id,
+        "status": "unavailable",
+    }
+
+    try:
+        api_response = requests.get(
+            cards_api_url,
+            params={"cardID": card_id},
+            timeout=10,
+        )
+
+        if api_response.status_code == 404:
+            return {
+                "card_id": card_id,
+                "status": "not_found",
+            }
+
+        if not api_response.ok:
+            return unavailable
+
+        cards = api_response.json()
+
+        if not isinstance(cards, list) or not all(
+            isinstance(card, dict) for card in cards
+        ):
+            return unavailable
+
+        matching_card = next(
+            (card for card in cards if card.get("cardID") == card_id),
+            None,
+        )
+
+        if matching_card is None:
+            return {
+                "card_id": card_id,
+                "status": "not_found",
+            }
+
+        if matching_card.get("status") == "blocked":
+            return {
+                "card_id": card_id,
+                "status": "blocked",
+            }
+
+        record_id = matching_card.get("id")
+        if (
+            not isinstance(record_id, (str, int))
+            or isinstance(record_id, bool)
+            or not str(record_id)
+        ):
+            return unavailable
+
+        update_response = requests.patch(
+            f"{cards_api_url}/{record_id}",
+            json={"status": "blocked"},
+            timeout=10,
+        )
+
+        if update_response.status_code == 404:
+            return {
+                "card_id": card_id,
+                "status": "not_found",
+            }
+
+        if not update_response.ok:
+            return unavailable
+
+        updated_card = update_response.json()
+
+    except (requests.exceptions.RequestException, ValueError):
+        return unavailable
+
+    if (
+        not isinstance(updated_card, dict)
+        or updated_card.get("cardID") != card_id
+        or updated_card.get("status") != "blocked"
+    ):
+        return unavailable
+
+    return {
+        "card_id": card_id,
+        "status": "blocked",
     }
 
 
@@ -138,7 +255,7 @@ def validate_and_check_pesel(pesel: str) -> list[dict[str, object]]:
     # check pesel against external API
     try:
         apiResponse = requests.get(
-            "https://69c64c93f272266f3eac4a00.mockapi.io/UsersList",
+            "https://6b18510f024dcaf4a4c1438a.mockapi.io/demoApp/api/UsersList",
             params={"peselNumber": normalized},
             timeout=10,
         )
@@ -159,23 +276,9 @@ def validate_and_check_pesel(pesel: str) -> list[dict[str, object]]:
     return clientData
 
 
-CARD_STATUS_INTENT_TOOL: ChatCompletionToolParam = {
-    "type": "function",
-    "function": {
-        "name": "request_card_status",
-        "description": (
-            "Request the status of the customer's assigned card. The application verifies "
-            "the customer and resolves the card ID before lookup. Takes no arguments."
-        ),
-        "parameters": {
-            "type": "object",
-            "properties": {},
-            "additionalProperties": False,
-        },
-    },
-}
 
 
+# Not isolated tests for the tools
 if __name__ == "__main__":
     responsePesel = validate_and_check_pesel(
         "my pesel is85031201233"
@@ -188,9 +291,7 @@ if __name__ == "__main__":
         "PESEL_TOOL: expected a client matching the normalized PESEL."
     )
 
-    print(
-        f"PESEL_TOOL: OK ({len(responsePesel)} matching client records)"
-    )
+    print(f"PESEL_TOOL: OK ({len(responsePesel)} matching client records)")
 
     responseCard = check_card_status("CARD001")
 
@@ -200,10 +301,12 @@ if __name__ == "__main__":
         "active",
         "blocked",
         "expired",
-    ), (
-        "CARD_STATUS_TOOL: expected a recognized status for CARD001."
-    )
+    ), ("CARD_STATUS_TOOL: expected a recognized status for CARD001.")
 
-    print(
-        f"CARD_STATUS_TOOL: OK ({responseCard['status']})"
+    print(f"CARD_STATUS_TOOL: OK ({responseCard['status']})")
+
+    responseBlock = block_card("CARD001")
+    assert responseBlock.get("card_id") == "CARD001" and responseBlock.get("status") == "blocked", (
+        "BLOCK_CARD_TOOL: expected the card to be blocked."
     )
+    print(f"BLOCK_CARD_TOOL: OK ({responseBlock['status']})")

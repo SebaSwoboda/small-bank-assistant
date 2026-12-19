@@ -9,15 +9,17 @@ from small_bank_assistant.prompts.system_prompt_intent_recognition import (
 )
 from small_bank_assistant.state import CardState
 from small_bank_assistant.tools import (
-    CARD_STATUS_INTENT_TOOL,
+    BLOCK_CARD_TOOL,
+    CARD_STATUS_TOOL,
     check_card_status,
+    block_card,
     validate_and_check_pesel,
 )
 
 
 INTENT_CLARIFICATION = (
-    "I can currently only provide information about card statuses. "
-    "Please tell me if you would like to check your card status."
+    "I can currently check card statuses or block your card. "
+    "Please tell me if you would like to check your card status or block your card."
 )
 
 MAX_INVALID_INTENTS = 2
@@ -47,7 +49,7 @@ def analyze_intent_node(state: CardState) -> CardState:
     ]
 
     try:
-        message = send_LLM_Request(messages, [CARD_STATUS_INTENT_TOOL])
+        message = send_LLM_Request(messages, [BLOCK_CARD_TOOL, CARD_STATUS_TOOL])
     except (APIError, ValueError):
         return {**update, "response": "LLM unavailable. Please try again later."}
 
@@ -59,7 +61,7 @@ def analyze_intent_node(state: CardState) -> CardState:
 
     tool_call = message.tool_calls[0]
 
-    if tool_call.function.name != "request_card_status":
+    if tool_call.function.name not in ["check_card_status", "block_card"]:
         return {
             **update,
             "response": "Unexpected tool. Please repeat your request.",
@@ -81,7 +83,7 @@ def analyze_intent_node(state: CardState) -> CardState:
 
     return {
         **update,
-        "intent": "check_card_status",
+        "intent": "check_card_status" if tool_call.function.name == "check_card_status" else "block_card",
         "tool_call_id": tool_call.id,
         "messages": [
             *messages,
@@ -110,9 +112,9 @@ def intent_clarifications_node(state: CardState) -> CardState:
     phase = "analyze_request"
 
     if attempts >= MAX_INVALID_INTENTS:
-        response += (
-            " Two unsupported requests were received. "
-            "The conversation is now closed."
+        response = (
+            "Two unsupported requests were received. "
+            "I'm closing the conversation."
         )
         phase = "finished"
 
@@ -128,9 +130,8 @@ def request_verification_node(state: CardState) -> CardState:
     return {
         "phase": "awaiting_pesel",
         "response": (
-            "Before checking the card status, verification is required. "
-            "Please enter your PESEL. Use synthetic data only; "
-            "do not enter a real PESEL."
+            "To fulfill your request, I need to verify your identity. "
+            "Please enter your PESEL number. "
         ),
     }
 
@@ -205,6 +206,22 @@ def check_card_node(state: CardState) -> CardState:
         ],
     }
 
+# Node function for blocking a card
+def block_card_node(state: CardState) -> CardState:
+    result = block_card(state["card_id"])
+
+    return {
+        "status": result["status"],
+        "messages": [
+            *state["messages"],
+            {
+                "role": "tool",
+                "tool_call_id": state["tool_call_id"],
+                "content": json.dumps(result),
+            },
+        ],
+    }
+
 
 # Node function for generating the final response with lookup and LLM failure handling
 def generate_response_node(state: CardState) -> CardState:
@@ -215,7 +232,7 @@ def generate_response_node(state: CardState) -> CardState:
         response = f"No card was found for ID {card_id}."
 
     elif status == "unavailable":
-        response = "Card status unavailable. Please try again later."
+        response = "Card unavailable. Please try again later."
 
     else:
         try:
@@ -239,7 +256,7 @@ def ask_for_clarification_node(state: CardState) -> dict[str, str]:
     return {
         "response": state.get(
             "response",
-            "Please repeat your card-status request.",
+            "Please repeat your request.",
         )
     }
 
@@ -249,7 +266,7 @@ def route_request(state: CardState) -> str:
     if state.get("intent") == "unsupported":
         return "intent_clarifications"
 
-    if state.get("intent") != "check_card_status":
+    if state.get("intent") != "check_card_status" and state.get("intent") != "block_card":
         return "ask_for_clarification"
 
     return "request_verification"
@@ -271,4 +288,6 @@ def route_verification(state: CardState) -> str:
     if not state.get("verified", False):
         return "end"
 
+    if state.get("intent") == "block_card":
+        return "block_card" 
     return "check_card"
