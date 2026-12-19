@@ -37,7 +37,6 @@ MAX_VERIFICATION_FAILURES = 2
 def analyze_intent_node(state: CardState) -> CardState:
     update: CardState = {
         "intent": "retry",
-        "card_id": "",
         "status": "",
         "tool_call_id": "",
         "messages": [],
@@ -51,8 +50,10 @@ def analyze_intent_node(state: CardState) -> CardState:
             "role": "system",
             "content": SYSTEM_PROMPT_INTENT_RECOGNITION,
         },
-        *state.get("history", []),
-        {"role": "user", "content": state["question"]},
+        {
+            "role": "user", 
+            "content": state["question"]
+        }
     ]
 
     try:
@@ -92,6 +93,7 @@ def analyze_intent_node(state: CardState) -> CardState:
         **update,
         "intent": tool_call.function.name,
         "tool_call_id": tool_call.id,
+        "invalid_intent_attempts": 0,
         "messages": [
             *messages,
             {
@@ -166,6 +168,7 @@ def verify_pesel_node(state: CardState) -> CardState:
             "verified": True,
             "card_id": card_id,
             "pesel": "",
+            "verification_failures": 0,
             "response": "",
         }
 
@@ -255,7 +258,21 @@ def generate_response_node(state: CardState) -> CardState:
                 "LLM response unavailable."
             )
 
-    return {"response": response, "phase": "finished"}
+    successful_status_lookup = (
+        state.get("intent") == "check_card_status"
+        and status in {"active", "blocked", "expired"}
+    )
+    successful_card_block = (
+        state.get("intent") == "block_card" and status == "blocked"
+    )
+
+    if successful_status_lookup or successful_card_block:
+        response = f"{response} What else Can I help you with?"
+        phase = "analyze_request"
+    else:
+        phase = "finished"
+
+    return {"response": response, "phase": phase}
 
 
 # Node function for returning a request clarification or retry message
