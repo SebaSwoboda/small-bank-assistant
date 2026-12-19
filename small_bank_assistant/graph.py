@@ -8,9 +8,9 @@ from small_bank_assistant.nodes_definitions import (
     generate_response_node,
     intent_clarifications_node,
     request_verification_node,
-    route_entry,
-    route_request,
-    route_verification,
+    route_after_intent_analysis,
+    route_after_pesel_verification,
+    route_by_conversation_phase,
     verify_pesel_node,
 )
 from small_bank_assistant.state import CardState
@@ -28,7 +28,7 @@ builder.add_node("verify_pesel", verify_pesel_node)
 
 builder.add_conditional_edges(
     START,
-    route_entry,
+    route_by_conversation_phase,
     {
         "analyze_intent": "analyze_intent",
         "verify_pesel": "verify_pesel",
@@ -38,17 +38,22 @@ builder.add_conditional_edges(
 
 builder.add_conditional_edges(
     "analyze_intent",
-    route_request,
+    route_after_intent_analysis,
     {
-        "intent_clarifications": "intent_clarifications",
-        "request_verification": "request_verification",
+        # Intent not supported
         "ask_for_clarification": "ask_for_clarification",
+        "intent_clarifications": "intent_clarifications",
+        # Intent supported | User not verified
+        "request_verification": "request_verification",
+        # Intent not supported | User verified
+        "check_card": "check_card",
+        "block_card": "block_card",
     },
 )
 
 builder.add_conditional_edges(
     "verify_pesel",
-    route_verification,
+    route_after_pesel_verification,
     {
         "check_card": "check_card",
         "block_card": "block_card",

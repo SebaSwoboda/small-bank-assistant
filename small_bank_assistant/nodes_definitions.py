@@ -16,6 +16,13 @@ from small_bank_assistant.tools import (
     validate_and_check_pesel,
 )
 
+INTENTS_REQUIRING_VERIFICATION = {"check_card_status", "block_card"}
+INTENTS_NOT_REQUIRING_VERIFICATION: set[str] = set()
+SUPPORTED_INTENTS = (INTENTS_REQUIRING_VERIFICATION | INTENTS_NOT_REQUIRING_VERIFICATION)
+INTENT_TO_NODE = {
+    "check_card_status": "check_card",
+    "block_card": "block_card",
+}
 
 INTENT_CLARIFICATION = (
     "I can currently check card statuses or block your card. "
@@ -61,7 +68,7 @@ def analyze_intent_node(state: CardState) -> CardState:
 
     tool_call = message.tool_calls[0]
 
-    if tool_call.function.name not in ["check_card_status", "block_card"]:
+    if tool_call.function.name not in SUPPORTED_INTENTS:
         return {
             **update,
             "response": "Unexpected tool. Please repeat your request.",
@@ -83,7 +90,7 @@ def analyze_intent_node(state: CardState) -> CardState:
 
     return {
         **update,
-        "intent": "check_card_status" if tool_call.function.name == "check_card_status" else "block_card",
+        "intent": tool_call.function.name,
         "tool_call_id": tool_call.id,
         "messages": [
             *messages,
@@ -125,7 +132,7 @@ def intent_clarifications_node(state: CardState) -> CardState:
     }
 
 
-# Node function for requesting a synthetic PESEL before the card lookup
+# Node function for requesting a PESEL number before the card lookup
 def request_verification_node(state: CardState) -> CardState:
     return {
         "phase": "awaiting_pesel",
@@ -262,18 +269,23 @@ def ask_for_clarification_node(state: CardState) -> dict[str, str]:
 
 
 # Select the next node based on the analyzed request intent
-def route_request(state: CardState) -> str:
-    if state.get("intent") == "unsupported":
+def route_after_intent_analysis(state: CardState) -> str:
+    intent = state.get("intent")
+    if intent == "unsupported":
         return "intent_clarifications"
 
-    if state.get("intent") != "check_card_status" and state.get("intent") != "block_card":
+    if intent is None or intent not in SUPPORTED_INTENTS:
         return "ask_for_clarification"
 
-    return "request_verification"
+    if intent in INTENTS_REQUIRING_VERIFICATION and not state.get("verified", False):
+        return "request_verification"
+
+    # Skip verification if the intent does not require it or if the customer is already verified
+    return INTENT_TO_NODE.get(intent, "ask_for_clarification")
 
 
 # Select the graph entry point based on the current conversation phase
-def route_entry(state: CardState) -> str:
+def route_by_conversation_phase(state: CardState) -> str:
     if state.get("phase") == "finished":
         return "end"
 
@@ -284,10 +296,13 @@ def route_entry(state: CardState) -> str:
 
 
 # Continue to the card lookup only after successful customer verification
-def route_verification(state: CardState) -> str:
+def route_after_pesel_verification(state: CardState) -> str:
     if not state.get("verified", False):
         return "end"
 
     if state.get("intent") == "block_card":
         return "block_card" 
-    return "check_card"
+    elif state.get("intent") == "check_card_status":
+        return "check_card"
+    else:
+        return "end"
