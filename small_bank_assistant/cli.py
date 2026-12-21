@@ -2,7 +2,7 @@ from small_bank_assistant.graph import graph
 from small_bank_assistant.state import CardState
 
 
-def main() -> None:
+def run_terminal() -> None:
     print("Hi, I am Seb your banking assistant. How can I help you?")
 
     state: CardState = {
