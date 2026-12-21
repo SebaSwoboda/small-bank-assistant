@@ -1,4 +1,27 @@
+# Python cache and test artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Virtual environments
 .venv/
+venv/
+
+# Secrets and local environment files
 .env
 .env.*
 !.env.example
+
+# Chainlit runtime data
+.files/
+
+# Chainlit-generated built-in translations
+.chainlit/translations/
+
+# Personal notes and archived code (optional)
+Notes.md
+OLDIES/
