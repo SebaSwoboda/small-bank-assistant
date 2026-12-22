@@ -1,3 +1,9 @@
+"""
+Provide the command-line entry point.
+
+Parses the interface mode and launches the terminal or Chainlit application.
+"""
+
 import argparse
 import subprocess
 import sys

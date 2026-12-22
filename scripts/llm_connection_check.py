@@ -1,3 +1,9 @@
+"""
+Check connectivity to the configured OpenAI API.
+
+Sends a minimal chat completion request and exits with a diagnostic status code.
+"""
+
 import sys
 from pathlib import Path
 

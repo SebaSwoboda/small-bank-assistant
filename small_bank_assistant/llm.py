@@ -1,3 +1,10 @@
+"""
+Provide the application's integration with the OpenAI chat completions API.
+
+Loads credentials from environment configuration and supports requests with
+optional tool definitions.
+"""
+
 import os
 from openai import OpenAI, api_key
 from pathlib import Path
@@ -9,7 +16,7 @@ from openai.types.chat import (
 )
 
 
-# Send messages to Azure OpenAI with optional tools and return the first response message
+# Send messages to OpenAI with optional tools and return the first response message
 def send_LLM_Request(
     messages: list[ChatCompletionMessageParam],
     tools: list[ChatCompletionToolParam] | None = None,

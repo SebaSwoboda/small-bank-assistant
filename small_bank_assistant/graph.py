@@ -1,6 +1,12 @@
+"""
+Build and compile the LangGraph workflow.
+
+Registers workflow nodes and their transitions using the shared CardState schema.
+"""
+
 from langgraph.graph import END, START, StateGraph
 
-from small_bank_assistant.nodes_definitions import (
+from small_bank_assistant.workflow_nodes import (
     analyze_intent_node,
     ask_for_clarification_node,
     check_card_node,

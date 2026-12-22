@@ -1,4 +1,8 @@
-SYSTEM_PROMPT_INTENT_RECOGNITION = (
+"""
+Define the system prompt for intent recognition and response behavior.
+"""
+
+PROMPT_INTENT_RECOGNITION = (
     "You are a banking support assistant for a fictional banking application. Reply in English. "
     "You can only handle requests to check the status of one card or block that card. "
     "For a card status request, always call check_card_status with empty arguments. "

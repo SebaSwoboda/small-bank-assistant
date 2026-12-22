@@ -1,11 +1,18 @@
+"""
+LangGraph node and routing functions for the banking assistant workflow.
+
+Coordinates intent handling, customer verification, card operations, and
+response generation while delegating model and API calls to other modules.
+"""
+
 import json
 
 from openai import APIError
 from openai.types.chat import ChatCompletionMessageParam
 
 from small_bank_assistant.llm import send_LLM_Request
-from small_bank_assistant.prompts.system_prompt_intent_recognition import (
-    SYSTEM_PROMPT_INTENT_RECOGNITION,
+from small_bank_assistant.prompts.intent_recognition import (
+    PROMPT_INTENT_RECOGNITION,
 )
 from small_bank_assistant.state import CardState
 from small_bank_assistant.tools import (
@@ -48,7 +55,7 @@ def analyze_intent_node(state: CardState) -> CardState:
     messages: list[ChatCompletionMessageParam] = [
         {
             "role": "system",
-            "content": SYSTEM_PROMPT_INTENT_RECOGNITION,
+            "content": PROMPT_INTENT_RECOGNITION,
         },
         {
             "role": "user", 

@@ -1,3 +1,9 @@
+"""
+Define the typed state shared by the LangGraph workflow.
+
+CardState captures workflow inputs, intermediate results, and conversation data.
+"""
+
 from openai.types.chat import ChatCompletionMessageParam
 from typing_extensions import NotRequired, TypedDict
 

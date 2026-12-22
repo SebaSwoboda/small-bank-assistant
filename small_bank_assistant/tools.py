@@ -1,3 +1,9 @@
+"""
+Define LLM tool schemas and implement their backing banking operations.
+
+Includes card status and blocking operations, plus PESEL-based customer lookup.
+"""
+
 from openai.types.chat import ChatCompletionToolParam
 from small_bank_assistant.functions import normalize_and_validate_pesel
 

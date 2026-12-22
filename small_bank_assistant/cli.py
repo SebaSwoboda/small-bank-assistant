@@ -1,3 +1,9 @@
+"""
+Provide the interactive terminal interface.
+
+Maintains conversation state and sends user input to the LangGraph workflow.
+"""
+
 from small_bank_assistant.graph import graph
 from small_bank_assistant.state import CardState
 

@@ -1,3 +1,9 @@
+"""
+Provide the Chainlit web interface.
+
+Manages chat sessions and delegates incoming messages to the LangGraph workflow.
+"""
+
 import chainlit as cl
 
 from small_bank_assistant.graph import graph

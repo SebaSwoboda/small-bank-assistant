@@ -1,3 +1,10 @@
+"""
+Shared helper functions used across the application.
+
+- normalize_and_validate_pesel: Normalizes numeric or spoken PESEL input and
+  validates its 11-digit format. Does not verify the checksum.
+"""
+
 import difflib
 import re
 import sys

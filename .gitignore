@@ -22,6 +22,7 @@ venv/
 # Chainlit-generated built-in translations
 .chainlit/translations/
 
-# Personal notes and archived code (optional)
+# Personal notes, archived code and debug settings(optional)
 Notes.md
 OLDIES/
+.vscode/
